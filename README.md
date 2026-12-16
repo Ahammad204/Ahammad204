@@ -1,32 +1,27 @@
 <div align="center">
 
-<img src="assets/header.svg" alt="Kazi Ahammad Ullah" width="880"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="profile/assets/portrait-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="profile/assets/portrait-light.svg">
+  <img alt="Kazi Ahammad Ullah" src="profile/assets/portrait-dark.svg" width="520">
+</picture>
 
-<img src="assets/about.svg" alt="About" width="880"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="profile/assets/now-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="profile/assets/now-light.svg">
+  <img alt="Now" src="profile/assets/now-dark.svg" width="520">
+</picture>
 
-<img src="assets/stack.svg" alt="Stack" width="880"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="profile/assets/numbers-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="profile/assets/numbers-light.svg">
+  <img alt="Numbers" src="profile/assets/numbers-dark.svg" width="520">
+</picture>
 
-<img src="assets/stats.svg" alt="Stats" width="880"/>
-
-<img src="assets/languages.svg" alt="Languages" width="880"/>
-
-<img src="assets/streak.svg" alt="Contributions" width="880"/>
-
-</div>
-
-<div align="center">
-<a href="https://github.com/Ahammad204/todo"><img src="assets/projects.svg" alt="Projects" width="880"/></a>
-</div>
-
-<div align="center">
-
-<a href="https://github.com/Ahammad204">GitHub</a> ·
-<a href="https://ahammadportfolio.netlify.app/">Portfolio</a> ·
-<a href="https://tect0nic.com">Tectonic</a> ·
-<a href="mailto:ahammadcode@gmail.com">Email</a>
-
-<img src="assets/links.svg" alt="Links" width="880"/>
-
-<img src="assets/footer.svg" alt="git push origin main" width="880"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="profile/assets/stack-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="profile/assets/stack-light.svg">
+  <img alt="Stack" src="profile/assets/stack-dark.svg" width="520">
+</picture>
 
 </div>
