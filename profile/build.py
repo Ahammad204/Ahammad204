@@ -142,21 +142,29 @@ def label(x, y, text, theme, anchor="start", size=13, fill=None, cls="fade"):
 
 
 # ---------------------------------------------------------------- portrait
-def portrait_grid(photo_path, n=42):
-    """Photo -> n x n grid of brightness levels 0-4, None = background."""
+def portrait_grid(photo_path, cols=42):
+    """Whole photo (no crop) -> cols x rows grid of levels 0-4.
+
+    Rows follow the photo's aspect ratio so the full frame Boss gave
+    (head, suit, crossed arms) is shown undistorted.
+    Returns (grid, cols, rows); None = background.
+    """
     img = Image.open(photo_path).convert("RGB")
     w, h = img.size
-    side = min(w, h)
-    img = img.crop(((w - side) // 2, (h - side) // 2,
-                    (w + side) // 2, (h + side) // 2))
-    img = img.resize((n, n), Image.LANCZOS)
-    px = [img.getpixel((x, y)) for y in range(n) for x in range(n)]
+    rows = max(1, round(cols * h / w))
+    # Mild gamma: darkens mid-tones so face separates from the wall
+    # behind him once brightness is quantised to five red levels.
+    gamma = [round(255 * (i / 255) ** 1.35) for i in range(256)]
+    img = img.point(gamma * 3)
+    img = img.resize((cols, rows), Image.LANCZOS)
+    px = [img.getpixel((x, y)) for y in range(rows) for x in range(cols)]
 
     def lum(rgb):
         r, g, b = (c / 255 for c in rgb)
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
-    corners = [px[0], px[n - 1], px[(n - 1) * n], px[n * n - 1]]
+    corners = [px[0], px[cols - 1], px[(rows - 1) * cols],
+               px[rows * cols - 1]]
     bg_lum = sum(lum(c) for c in corners) / 4
 
     def is_bg(rgb):
@@ -167,23 +175,27 @@ def portrait_grid(photo_path, n=42):
         return s < 0.12 and l > 0.75
 
     # Flood-fill background from the edges through bg-like cells.
-    removed = [False] * (n * n)
+    removed = [False] * (cols * rows)
     queue = deque()
-    for i in list(range(n)) + list(range((n - 1) * n, n * n)) + \
-            [y * n for y in range(n)] + [y * n + n - 1 for y in range(n)]:
+    for i in list(range(cols)) + \
+            list(range((rows - 1) * cols, rows * cols)) + \
+            [y * cols for y in range(rows)] + \
+            [y * cols + cols - 1 for y in range(rows)]:
         if is_bg(px[i]) and not removed[i]:
             removed[i] = True
             queue.append(i)
     while queue:
         i = queue.popleft()
-        x, y = i % n, i // n
-        for j in (i - 1 if x else -1, i + 1 if x < n - 1 else -1,
-                  i - n if y else -1, i + n if y < n - 1 else -1):
+        x, y = i % cols, i // cols
+        for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
+                  i - cols if y else -1,
+                  i + cols if y < rows - 1 else -1):
             if j >= 0 and not removed[j] and is_bg(px[j]):
                 removed[j] = True
                 queue.append(j)
-    if sum(removed) > 0.60 * n * n:      # removal ate the subject: keep all
-        removed = [False] * (n * n)
+    # Boss wants the photo as given, full frame: background removal left
+    # empty corners and ate into the scene, so keep every square.
+    removed = [False] * (cols * rows)
 
     lums = [lum(c) for c in px]
     kept = [l for l, r in zip(lums, removed) if not r] or lums
@@ -195,23 +207,25 @@ def portrait_grid(photo_path, n=42):
         else:
             t = 0.5 if hi == lo else (l - lo) / (hi - lo)
             grid.append(min(4, int(t * 5)))
-    return grid
+    return grid, cols, rows
 
 
 def card_portrait(cfg, theme_name):
     theme = THEMES[theme_name]
-    n, size, gap = 42, 9, 2
-    grid_w = n * size + (n - 1) * gap            # 460
+    cols, size, gap = 42, 9, 2
+    grid, cols, rows = portrait_grid(HERE / cfg["photo"], cols)
+    grid_w = cols * size + (cols - 1) * gap       # 460
+    grid_h = rows * size + (rows - 1) * gap
     x0 = (520 - grid_w) / 2                       # 30 ~ 29px side padding
-    y0 = 56
-    grid = portrait_grid(HERE / cfg["photo"], n)
+    y0 = 36
     body = []
     for i, level in enumerate(grid):
-        x, y = i % n, i // n
+        x, y = i % cols, i // cols
         fill = theme["empty"] if level is None else theme["levels"][level]
         body.append(square(x0 + x * (size + gap), y0 + y * (size + gap),
-                           size, 2.5, fill, y / (n - 1)))  # top-to-bottom
-    name_y = y0 + grid_w + 78
+                           size, 2.5, fill,
+                           y / max(1, rows - 1)))  # top-to-bottom
+    name_y = y0 + grid_h + 62
     body.append(
         f'<text class="fade" x="260" y="{name_y}" font-size="34" '
         f'font-weight="700" text-anchor="middle" fill="{theme["text"]}">'
@@ -220,7 +234,7 @@ def card_portrait(cfg, theme_name):
         f'<text class="fade" x="260" y="{name_y + 34}" font-size="16" '
         f'text-anchor="middle" fill="{theme["muted"]}">'
         f'{esc(cfg["tagline"])}</text>')
-    return svg_doc(520, 720, theme, body)
+    return svg_doc(520, name_y + 52, theme, body)
 
 
 # --------------------------------------------------------------------- now
