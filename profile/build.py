@@ -34,7 +34,7 @@ THEMES = {
     "dark": {
         "bg": "#11161d", "border": "#21262d", "tile": "#161b22",
         "text": "#f0f6fc", "muted": "#8b949e", "empty": "#1c2128",
-        "levels": ["#3d0a14", "#7f1d2d", "#be123c", "#f43f5e", "#fb7185"],
+        "levels": ["#7f1d2d", "#be123c", "#f43f5e", "#fb7185", "#fda4af"],
     },
     "light": {
         "bg": "#ffffff", "border": "#d0d7de", "tile": "#f6f8fa",
@@ -131,10 +131,11 @@ def svg_doc(height, theme, body):
 
 
 def text(x, y, s, theme, size=15, fill=None, weight=400, anchor="start",
-         mono=False):
+         mono=False, spacing=0):
     cls = "fade mono" if mono else "fade"
+    ls = f' letter-spacing="{spacing}"' if spacing else ""
     return (f'<text class="{cls}" x="{x}" y="{y}" font-size="{size}" '
-            f'font-weight="{weight}" text-anchor="{anchor}" '
+            f'font-weight="{weight}" text-anchor="{anchor}"{ls} '
             f'fill="{fill or theme["text"]}">{esc(s)}</text>')
 
 
@@ -163,8 +164,8 @@ def portrait_grid(photo_path, cols=36):
     w, h = img.size
     # Keep the figure as given: full width of the man incl. crossed
     # arms; trim only empty margins (plant left, window right, floor).
-    img = img.crop((int(w * 0.16), int(h * 0.052),
-                    int(w * 0.80), int(h * 0.94)))
+    img = img.crop((int(w * 0.03), int(h * 0.035),
+                    int(w * 0.99), int(h * 0.84)))
     cw, ch = img.size
     rows = max(1, round(cols * ch / cw))
     img = img.resize((cols, rows), Image.LANCZOS)
@@ -227,6 +228,50 @@ def portrait_grid(photo_path, cols=36):
             best = comp
     keep = set(best)
     removed = [i not in keep for i in range(len(removed))]
+    # Colour/zone cleanup: plant (green), window glass (teal) and the
+    # dark window frame beside his head are never part of the figure.
+    for i, (r, g, b) in enumerate(px):
+        x, y = i % cols, i // cols
+        if (g > r + 12 and g > b + 8) or (b > r + 10 and max(r, g, b) > 90):
+            removed[i] = True
+        if y < rows * 0.52 and (x > cols * 0.66 or x < cols * 0.20):
+            removed[i] = True
+    seen = [False] * len(removed)
+    for start in range(len(removed)):
+        if removed[start] or seen[start]:
+            continue
+        comp, queue = [], deque([start])
+        seen[start] = True
+        while queue:
+            i = queue.popleft()
+            comp.append(i)
+            x, y = i % cols, i // cols
+            for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
+                      i - cols if y else -1,
+                      i + cols if y < rows - 1 else -1):
+                if j >= 0 and not removed[j] and not seen[j]:
+                    seen[j] = True
+                    queue.append(j)
+        if len(comp) < 0.03 * cols * rows:
+            for i in comp:
+                removed[i] = True
+    # Fill interior holes (neck shadow, shirt gaps) inside the figure.
+    outside = [False] * len(removed)
+    queue = deque()
+    for i in edges:
+        if removed[i] and not outside[i]:
+            outside[i] = True
+            queue.append(i)
+    while queue:
+        i = queue.popleft()
+        x, y = i % cols, i // cols
+        for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
+                  i - cols if y else -1,
+                  i + cols if y < rows - 1 else -1):
+            if j >= 0 and removed[j] and not outside[j]:
+                outside[j] = True
+                queue.append(j)
+    removed = [r and o for r, o in zip(removed, outside)]
 
     lums = [lum(c) for c in px]
     kept = [l for l, r in zip(lums, removed) if not r] or lums
@@ -236,7 +281,7 @@ def portrait_grid(photo_path, cols=36):
         if r:
             grid.append(None)
         else:
-            t = 0.5 if hi == lo else ((l - lo) / (hi - lo)) ** 1.35
+            t = 0.5 if hi == lo else 0.22 + 0.78 * ((l - lo) / (hi - lo)) ** 0.85
             grid.append(min(4, int(t * 5)))
     return grid, cols, rows
 
@@ -260,38 +305,61 @@ def pixel_word(word, x0, y0, unit, fill=RED):
 def card_header(cfg, theme_name):
     theme = THEMES[theme_name]
     body = []
-    # Portrait left, cut out on card background.
-    cols = 36
+    # Portrait left, big and bright, filling the card height.
+    cols = 56
     grid, cols, rows = portrait_grid(HERE / cfg["photo"], cols)
-    pitch = 7.4
-    size = pitch - 1.6
+    pitch = 5.5
+    size = pitch - 1.2
     grid_w, grid_h = cols * pitch, rows * pitch
-    x0, y0 = 44, 34
+    x0, y0 = 28, 24
     for i, level in enumerate(grid):
         if level is None:
             continue
         x, y = i % cols, i // cols
         body.append(square(x0 + x * pitch, y0 + y * pitch,
-                           round(size, 2), 1.6, theme["levels"][level],
+                           round(size, 2), 1.4, theme["levels"][level],
                            y / max(1, rows - 1)))
-    height = int(y0 + grid_h + 34)
-    # Giant pixel name right.
+    height = int(y0 + grid_h + 24)
+    # Right block: mono eyebrow, giant pixel name, role lines,
+    # service chips, location — spread to fill the card height.
     name = cfg.get("display_name", "AHAMMAD")
-    avail = W - (x0 + grid_w) - 64
+    rx = x0 + grid_w + 36
+    avail = W - rx - 40
     units = len(name) * 6 - 1
     unit = avail / units
     name_w = units * unit
-    nx = x0 + grid_w + 40 + (avail - name_w) / 2
-    ny = 92
-    body += pixel_word(name, nx, ny, unit)
-    ty = ny + 7 * unit + 52
-    body.append(text(nx + name_w / 2, ty, cfg["tagline"], theme, 19,
-                     weight=600, anchor="middle"))
+    cx = rx + name_w / 2
+    body.append(text(cx, 58, "KAZI AHAMMAD ULLAH",
+                     theme, 13, theme["muted"], anchor="middle",
+                     mono=True, spacing=5))
+    ny = 76
+    body += pixel_word(name, rx, ny, unit)
+    ty = ny + 7 * unit + 44
+    body.append(text(cx, ty, "Co-founder & CEO at Tectonic", theme, 23,
+                     weight=700, anchor="middle"))
+    body.append(text(cx, ty + 32, "Full-stack developer", theme, 17,
+                     theme["muted"], anchor="middle"))
+    # Service chips row.
+    chips = ["Web Apps", "POS", "AI Automation", "IoT"]
+    widths = [len(c) * 8.2 + 34 for c in chips]
+    chip_y = ty + 56
+    chip_x = cx - (sum(widths) + 10 * (len(chips) - 1)) / 2
+    for chip, cw_ in zip(chips, widths):
+        body.append(
+            f'<rect class="fade" x="{chip_x:.0f}" y="{chip_y}" '
+            f'width="{cw_:.0f}" height="34" rx="17" '
+            f'fill="{theme["tile"]}" stroke="{theme["border"]}"/>')
+        body.append(f'<circle class="fade" cx="{chip_x + 16:.0f}" '
+                    f'cy="{chip_y + 17}" r="4" fill="{RED}"/>')
+        body.append(text(chip_x + 27, chip_y + 22, chip, theme, 14,
+                         weight=600))
+        chip_x += cw_ + 10
     loc = cfg.get("location", "Chattogram, Bangladesh")
     lw = len(loc) * 8.6
-    body.append(f'<circle class="fade" cx="{nx + name_w / 2 - lw / 2 - 14:.0f}" '
-                f'cy="{ty + 30}" r="5" fill="{RED}"/>')
-    body.append(text(nx + name_w / 2 + 6, ty + 36, loc, theme, 15,
+    ly = chip_y + 68
+    body.append(f'<circle class="fade" cx="{cx - lw / 2 - 14:.0f}" '
+                f'cy="{ly - 5}" r="5" fill="{RED}"/>')
+    body.append(text(cx + 6, ly, loc, theme, 15,
                      theme["muted"], anchor="middle"))
     return svg_doc(height, theme, body)
 
