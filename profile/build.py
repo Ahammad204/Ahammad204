@@ -2,21 +2,19 @@
 """Build wide terminal-style profile cards (dark + light SVG).
 
 Style matches the reference profile Boss chose: full-width cards with
-thin borders, red square portrait cutout + giant pixel name header,
+thin borders, red square portrait panel + giant pixel name header,
 git-log about card, logo-tile stack card, mono section headers.
 Animation plays ONCE on load, then still (no loop, no fade-out).
 Numbers from GitHub API when GITHUB_TOKEN set, else placeholders.
 Only dependency: Pillow.
 """
-import colorsys
 import json
 import os
 import urllib.request
-from collections import deque
 from datetime import date, timedelta
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageOps
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
@@ -155,17 +153,29 @@ def sample_tag(theme):
 
 
 # ------------------------------------------------------------------ header
-def portrait_grid(photo_path, cols=36):
-    """Upper-body crop (head, suit, crossed arms), background removed.
+# 9-step red ramp for the portrait panel: dark suit/hair stay deep
+# red, skin sits mid-ramp with feature contrast, white shirt is pale.
+PORTRAIT_LEVELS = ["#3d0a14", "#6d1224", "#991b36", "#be123c",
+                   "#e11d48", "#f43f5e", "#fb7185", "#fda4af",
+                   "#ffe4e6"]
 
-    Returns (grid, cols, rows); None = transparent background cell.
+
+def portrait_grid(photo_path, cols=64):
+    """Full photo as a rectangular red-square panel. NO background
+    removal: aggressive removal ate the neck and detached the head,
+    so every cell of the photo is kept and the figure stays whole.
+
+    Returns (grid, cols, rows); grid cells are 0..8 ramp levels.
     """
     img = Image.open(photo_path).convert("RGB")
     w, h = img.size
-    # Keep the figure as given: full width of the man incl. crossed
-    # arms; trim only empty margins (plant left, window right, floor).
-    img = img.crop((int(w * 0.03), int(h * 0.035),
-                    int(w * 0.99), int(h * 0.84)))
+    # Upper body as given (head, suit, shirt, crossed arms); trim
+    # only the empty floor margin at the bottom.
+    img = img.crop((int(w * 0.05), int(h * 0.03),
+                    int(w * 0.96), int(h * 0.86)))
+    img = ImageOps.autocontrast(img, cutoff=1)
+    img = ImageEnhance.Contrast(img).enhance(1.22)
+    img = ImageEnhance.Sharpness(img).enhance(1.6)
     cw, ch = img.size
     rows = max(1, round(cols * ch / cw))
     img = img.resize((cols, rows), Image.LANCZOS)
@@ -175,114 +185,24 @@ def portrait_grid(photo_path, cols=36):
         r, g, b = (c / 255 for c in rgb)
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
-    corners = [px[0], px[cols - 1], px[cols // 4], px[3 * cols // 4]]
-    bg = tuple(sum(c[i] for c in corners) / 4 for i in range(3))
-
-    def is_bg(rgb):
-        dist = sum((a - b) ** 2 for a, b in zip(rgb, bg)) ** 0.5
-        _, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
-        if v < 0.38:      # hair / suit are never background
-            return False
-        return dist < 78 or (s < 0.32 and dist < 140)
-
-    removed = [False] * (cols * rows)
-    queue = deque()
-    edges = (list(range(cols)) + list(range((rows - 1) * cols, rows * cols))
-             + [y * cols for y in range(rows)]
-             + [y * cols + cols - 1 for y in range(rows)])
-    for i in edges:
-        if is_bg(px[i]) and not removed[i]:
-            removed[i] = True
-            queue.append(i)
-    while queue:
-        i = queue.popleft()
-        x, y = i % cols, i // cols
-        for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
-                  i - cols if y else -1,
-                  i + cols if y < rows - 1 else -1):
-            if j >= 0 and not removed[j] and is_bg(px[j]):
-                removed[j] = True
-                queue.append(j)
-    if sum(removed) > 0.62 * len(removed):
-        removed = [False] * len(removed)
-    # Keep only the largest connected figure; drop stray background
-    # fragments (wall strips, window frame) disconnected from him.
-    seen = [False] * len(removed)
-    best = []
-    for start in range(len(removed)):
-        if removed[start] or seen[start]:
-            continue
-        comp, queue = [], deque([start])
-        seen[start] = True
-        while queue:
-            i = queue.popleft()
-            comp.append(i)
-            x, y = i % cols, i // cols
-            for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
-                      i - cols if y else -1,
-                      i + cols if y < rows - 1 else -1):
-                if j >= 0 and not removed[j] and not seen[j]:
-                    seen[j] = True
-                    queue.append(j)
-        if len(comp) > len(best):
-            best = comp
-    keep = set(best)
-    removed = [i not in keep for i in range(len(removed))]
-    # Colour/zone cleanup: plant (green), window glass (teal) and the
-    # dark window frame beside his head are never part of the figure.
-    for i, (r, g, b) in enumerate(px):
-        x, y = i % cols, i // cols
-        if (g > r + 12 and g > b + 8) or (b > r + 10 and max(r, g, b) > 90):
-            removed[i] = True
-        if y < rows * 0.52 and (x > cols * 0.66 or x < cols * 0.20):
-            removed[i] = True
-    seen = [False] * len(removed)
-    for start in range(len(removed)):
-        if removed[start] or seen[start]:
-            continue
-        comp, queue = [], deque([start])
-        seen[start] = True
-        while queue:
-            i = queue.popleft()
-            comp.append(i)
-            x, y = i % cols, i // cols
-            for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
-                      i - cols if y else -1,
-                      i + cols if y < rows - 1 else -1):
-                if j >= 0 and not removed[j] and not seen[j]:
-                    seen[j] = True
-                    queue.append(j)
-        if len(comp) < 0.03 * cols * rows:
-            for i in comp:
-                removed[i] = True
-    # Fill interior holes (neck shadow, shirt gaps) inside the figure.
-    outside = [False] * len(removed)
-    queue = deque()
-    for i in edges:
-        if removed[i] and not outside[i]:
-            outside[i] = True
-            queue.append(i)
-    while queue:
-        i = queue.popleft()
-        x, y = i % cols, i // cols
-        for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
-                  i - cols if y else -1,
-                  i + cols if y < rows - 1 else -1):
-            if j >= 0 and removed[j] and not outside[j]:
-                outside[j] = True
-                queue.append(j)
-    removed = [r and o for r, o in zip(removed, outside)]
-
-    lums = [lum(c) for c in px]
-    kept = [l for l, r in zip(lums, removed) if not r] or lums
-    lo, hi = min(kept), max(kept)
+    lums = sorted(lum(c) for c in px)
+    # Percentile stretch + gamma > 1: skin must NOT wash out to the
+    # palest levels; eyes/hair/beard stay dark against it.
+    lo = lums[int(0.02 * (len(lums) - 1))]
+    hi = lums[int(0.98 * (len(lums) - 1))]
     grid = []
-    for l, r in zip(lums, removed):
-        if r:
-            grid.append(None)
-        else:
-            t = 0.5 if hi == lo else 0.22 + 0.78 * ((l - lo) / (hi - lo)) ** 0.85
-            grid.append(min(4, int(t * 5)))
+    for i, c in enumerate(px):
+        t = 0.5 if hi == lo else (lum(c) - lo) / (hi - lo)
+        # Gentle vignette: darken panel edges so the bright window
+        # behind him does not compete with the face. No cells are
+        # removed, so the figure can never break apart.
+        x, y = i % cols, i // cols
+        dx = abs(x / max(1, cols - 1) - 0.5) * 2
+        dy = abs(y / max(1, rows - 1) - 0.42) * 2
+        t *= max(0.62, 1 - 0.30 * max(dx, dy) ** 2)
+        t = max(0.0, min(1.0, t)) ** 1.75
+        grid.append(min(len(PORTRAIT_LEVELS) - 1,
+                        int(t * len(PORTRAIT_LEVELS))))
     return grid, cols, rows
 
 
@@ -305,19 +225,22 @@ def pixel_word(word, x0, y0, unit, fill=RED):
 def card_header(cfg, theme_name):
     theme = THEMES[theme_name]
     body = []
-    # Portrait left, big and bright, filling the card height.
-    cols = 56
+    # Portrait left: clean rectangular panel of the full photo,
+    # no background removal, filling the card height.
+    cols = 64
     grid, cols, rows = portrait_grid(HERE / cfg["photo"], cols)
-    pitch = 5.5
-    size = pitch - 1.2
+    pitch = 4.8
+    size = pitch - 0.8
     grid_w, grid_h = cols * pitch, rows * pitch
     x0, y0 = 28, 24
+    body.append(
+        f'<rect x="{x0 - 6}" y="{y0 - 6}" width="{grid_w + 12:.0f}" '
+        f'height="{grid_h + 12:.0f}" rx="12" fill="{theme["tile"]}" '
+        f'stroke="{theme["border"]}"/>')
     for i, level in enumerate(grid):
-        if level is None:
-            continue
         x, y = i % cols, i // cols
         body.append(square(x0 + x * pitch, y0 + y * pitch,
-                           round(size, 2), 1.4, theme["levels"][level],
+                           round(size, 2), 1.0, PORTRAIT_LEVELS[level],
                            y / max(1, rows - 1)))
     height = int(y0 + grid_h + 24)
     # Right block: mono eyebrow, giant pixel name, role lines,
