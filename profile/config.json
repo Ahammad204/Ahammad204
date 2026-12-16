@@ -1,1 +1,185 @@
-{"languages":["TypeScript","JavaScript","Python","Go","PHP"],"name":"Kazi Ahammad Ullah","now":"BUILDING TECTONIC","photo":"me.png","tagline":"Co-founder & CEO at Tectonic · Full-stack developer","username":"Ahammad204"}
+{
+  "username": "Ahammad204",
+  "name": "Kazi Ahammad Ullah",
+  "tagline": "Co-founder & CEO at Tectonic · Full-stack developer",
+  "photo": "me.png",
+  "now": "BUILDING TECTONIC",
+  "languages": [
+    "TypeScript",
+    "JavaScript",
+    "Python",
+    "Go",
+    "PHP"
+  ],
+  "about": [
+    "Co-founder & CEO at Tectonic, Chattogram",
+    "CSE student, BGC Trust University Bangladesh",
+    "Full-stack developer from Bangladesh",
+    "Building responsive, scalable web apps",
+    "Web apps, POS systems & AI automation",
+    "Currently working on: Study Together",
+    "Currently learning: DevOps",
+    "Ask me about: Web Development",
+    "Fun fact: I think I have a good sense of humor"
+  ],
+  "skills": [
+    [
+      "Frontend",
+      [
+        "HTML5",
+        "CSS3",
+        "JavaScript",
+        "TypeScript",
+        "React",
+        "Next.js",
+        "Redux",
+        "Tailwind",
+        "React Router"
+      ]
+    ],
+    [
+      "Backend",
+      [
+        "Node.js",
+        "Express",
+        "Python",
+        "Go",
+        "PHP"
+      ]
+    ],
+    [
+      "Database",
+      [
+        "MongoDB",
+        "PostgreSQL",
+        "Prisma",
+        "Mongoose",
+        "Firebase"
+      ]
+    ],
+    [
+      "Languages",
+      [
+        "C",
+        "C++",
+        "JavaScript",
+        "TypeScript"
+      ]
+    ],
+    [
+      "DevOps & Tools",
+      [
+        "Git",
+        "GitHub",
+        "Docker",
+        "Vercel",
+        "Netlify",
+        "Cloudinary"
+      ]
+    ]
+  ],
+  "language_share": [
+    [
+      "TypeScript",
+      34
+    ],
+    [
+      "JavaScript",
+      28
+    ],
+    [
+      "Python",
+      14
+    ],
+    [
+      "PHP",
+      10
+    ],
+    [
+      "Go",
+      8
+    ],
+    [
+      "Other",
+      6
+    ]
+  ],
+  "projects": [
+    [
+      "Study Together",
+      "Currently working on it",
+      "https://github.com/Ahammad204/StudyTogether_Client"
+    ],
+    [
+      "PH-Boigor",
+      "Library app - borrow books, librarian manages catalogue",
+      "https://phboigor.web.app/"
+    ],
+    [
+      "PH-Petco",
+      "Pet adoption + donation campaigns",
+      "https://petcos.netlify.app/"
+    ],
+    [
+      "Motex",
+      "Car shop - buy cars, offer countdown, my cart",
+      "https://phmotex.netlify.app/"
+    ],
+    [
+      "Portfolio",
+      "My best projects live here",
+      "https://ahammadportfolio.netlify.app/"
+    ]
+  ],
+  "achievements": [
+    [
+      "CodeX Programming Contest",
+      "Champion - BGC Trust University, Sep 2025"
+    ],
+    [
+      "NASA Space Apps Challenge 2025",
+      "Team ZeroVector - Lunar Landing Site Navigator"
+    ],
+    [
+      "Programming Hero",
+      "Complete Web Development Course, Jan 2024"
+    ]
+  ],
+  "links": [
+    [
+      "GitHub",
+      "github.com/Ahammad204",
+      "https://github.com/Ahammad204"
+    ],
+    [
+      "LinkedIn",
+      "in/kazi-ahammad-ullah-",
+      "https://www.linkedin.com/in/kazi-ahammad-ullah-/"
+    ],
+    [
+      "Facebook",
+      "kaziahammad.ullah",
+      "https://www.facebook.com/kaziahammad.ullah/"
+    ],
+    [
+      "Instagram",
+      "@kazi_ahammad_ullah",
+      "https://www.instagram.com/kazi_ahammad_ullah/"
+    ],
+    [
+      "Portfolio",
+      "ahammadportfolio.netlify.app",
+      "https://ahammadportfolio.netlify.app/"
+    ],
+    [
+      "Email",
+      "ahammadcode@gmail.com",
+      "mailto:ahammadcode@gmail.com"
+    ],
+    [
+      "Resume",
+      "Google Drive",
+      "https://drive.google.com/file/d/1uXkBbcRZwLnTPhHSIdh8uNuiRQtdXsW0/view?usp=sharing"
+    ]
+  ]
+}

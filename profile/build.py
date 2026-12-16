@@ -315,8 +315,21 @@ def fetch_numbers(username):
         for lang, count in call(repo["languages_url"]).items():
             totals[lang] = totals.get(lang, 0) + count
     top = max(totals, key=totals.get) if totals else "—"
+    user = call(f"https://api.github.com/users/{username}")
+    grand = sum(totals.values()) or 1
+    ranked = sorted(totals.items(), key=lambda kv: -kv[1])
+    share = [[k, round(v / grand * 100)] for k, v in ranked[:5]]
+    rest = 100 - sum(s for _, s in share)
+    if rest > 0:
+        share.append(["Other", rest])
+    elif share:
+        share[0][1] += rest
     return {"contributions": cal["totalContributions"],
-            "streak": streak, "top_language": top, "sample": False}
+            "streak": streak, "top_language": top, "sample": False,
+            "repos": user.get("public_repos", 0),
+            "followers": user.get("followers", 0),
+            "following": user.get("following", 0),
+            "language_share": share}
 
 
 def gradient_color(t):
@@ -386,6 +399,162 @@ def card_stack(cfg, theme_name):
             f'{esc(lang)}</text>')
     return svg_doc(520, 170, theme, body)
 
+# ------------------------------------------------------------- extra cards
+SHADES = ["#7f1d2d", "#be123c", "#f43f5e", "#fb7185", "#fda4af"]
+
+
+def text(x, y, s, theme, size=15, fill=None, weight=400, anchor="start"):
+    return (f'<text class="fade" x="{x}" y="{y}" font-size="{size}" '
+            f'font-weight="{weight}" text-anchor="{anchor}" '
+            f'fill="{fill or theme["text"]}">{esc(s)}</text>')
+
+
+def card_about(cfg, theme_name):
+    theme = THEMES[theme_name]
+    lines = cfg["about"]
+    body = [label(32, 45, "About", theme),
+            text(488, 45, "$ git log --oneline", theme, 12, theme["muted"],
+                 anchor="end")]
+    y = 84
+    for i, line in enumerate(lines):
+        body.append(square(36, y - 11, 11, 3, SHADES[i % len(SHADES)],
+                           i / max(1, len(lines) - 1)))
+        if i < len(lines) - 1:
+            body.append(f'<rect class="fade" x="40.5" y="{y + 2}" width="2" '
+                        f'height="24" fill="{theme["empty"]}"/>')
+        body.append(text(62, y, line, theme, 15))
+        y += 34
+    return svg_doc(520, y + 6, theme, body)
+
+
+def card_stats(cfg, theme_name, numbers):
+    theme = THEMES[theme_name]
+    body = [label(32, 45, "GitHub stats", theme)]
+    if numbers["sample"]:
+        body.append(label(488, 45, "Sample data", theme, anchor="end",
+                          size=11, fill=RED))
+    cols = [(f"{numbers.get('repos', 125):,}", "Public repos"),
+            (f"{numbers.get('followers', 0):,}", "Followers"),
+            (f"{numbers.get('following', 0):,}", "Following")]
+    for i, (value, name) in enumerate(cols):
+        cx = 32 + i * 160
+        body.append(text(cx, 108, value, theme, 34, weight=700))
+        body.append(label(cx, 134, name, theme, size=11))
+        for s in range(14):
+            body.append(square(cx + s * 10, 152, 7, 2,
+                               gradient_color(s / 13), (i * 14 + s) / 41))
+    return svg_doc(520, 200, theme, body)
+
+
+def card_languages(cfg, theme_name, numbers):
+    theme = THEMES[theme_name]
+    share = numbers.get("language_share") or cfg["language_share"]
+    body = [label(32, 45, "Languages", theme)]
+    if numbers["sample"]:
+        body.append(label(488, 45, "Sample data", theme, anchor="end",
+                          size=11, fill=RED))
+    # 100 squares, 20 x 5, each square = 1%
+    fills = []
+    for i, (_, pct) in enumerate(share):
+        fills += [SHADES[i % len(SHADES)]] * int(pct)
+    fills = (fills + [theme["empty"]] * 100)[:100]
+    for i, fill in enumerate(fills):
+        body.append(square(32 + (i % 20) * 23, 66 + (i // 20) * 23,
+                           18, 4, fill, i / 99))
+    y = 66 + 5 * 23 + 30
+    x = 32
+    for i, (name, pct) in enumerate(share):
+        body.append(square(x, y - 11, 11, 3, SHADES[i % len(SHADES)], 1))
+        lab = f"{name} {pct}%"
+        body.append(text(x + 17, y, lab, theme, 13, theme["muted"]))
+        x += 24 + len(lab) * 7.4
+        if x > 400:
+            x, y = 32, y + 26
+    return svg_doc(520, y + 26, theme, body)
+
+
+def card_skills(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = [label(32, 45, "Languages & tools", theme)]
+    y = 78
+    total_rows = sum(1 for _ in cfg["skills"])
+    for gi, (group, items) in enumerate(cfg["skills"]):
+        body.append(label(32, y, group, theme, size=11, fill=RED))
+        y += 14
+        x = 32
+        for i, item in enumerate(items):
+            w = 26 + len(item) * 7.6
+            if x + w > 488:
+                x, y = 32, y + 40
+            body.append(
+                f'<rect class="b{bucket((gi + i / 10) / total_rows)}" '
+                f'x="{x:.0f}" y="{y}" width="{w:.0f}" height="30" rx="8" '
+                f'fill="{theme["empty"]}"/>')
+            body.append(square(x + 9, y + 10, 10, 3,
+                               SHADES[(gi + i) % len(SHADES)], 1))
+            body.append(text(x + 26, y + 20, item, theme, 13))
+            x += w + 10
+        y += 56
+    return svg_doc(520, y + 2, theme, body)
+
+
+def card_projects(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = [label(32, 45, "Projects", theme)]
+    y = 84
+    for i, (name, desc, _url) in enumerate(cfg["projects"]):
+        body.append(square(32, y - 14, 16, 4, SHADES[i % len(SHADES)],
+                           i / max(1, len(cfg["projects"]) - 1)))
+        body.append(text(60, y, name, theme, 17, weight=700))
+        body.append(text(60, y + 22, desc, theme, 13, theme["muted"]))
+        y += 58
+    return svg_doc(520, y + 2, theme, body)
+
+
+def card_achievements(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = [label(32, 45, "Achievements", theme)]
+    y = 84
+    for i, (name, desc) in enumerate(cfg["achievements"]):
+        body.append(square(32, y - 14, 16, 4, SHADES[i % len(SHADES)],
+                           i / max(1, len(cfg["achievements"]) - 1)))
+        body.append(text(60, y, name, theme, 16, weight=700))
+        body.append(text(60, y + 22, desc, theme, 13, theme["muted"]))
+        y += 58
+    return svg_doc(520, y + 2, theme, body)
+
+
+def card_links(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = [label(32, 45, "Connect with me", theme)]
+    y = 70
+    x = 32
+    for i, (name, handle, _url) in enumerate(cfg["links"]):
+        w = 218
+        if x + w > 488:
+            x, y = 32, y + 62
+        body.append(
+            f'<rect class="b{bucket(i / max(1, len(cfg["links"]) - 1))}" '
+            f'x="{x}" y="{y}" width="{w}" height="50" rx="10" '
+            f'fill="{theme["empty"]}"/>')
+        body.append(square(x + 14, y + 17, 16, 4, SHADES[i % len(SHADES)], 1))
+        body.append(text(x + 42, y + 23, name, theme, 15, weight=700))
+        body.append(text(x + 42, y + 41, handle, theme, 12, theme["muted"]))
+        x += w + 20
+    return svg_doc(520, y + 76, theme, body)
+
+
+def card_footer(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = [text(260, 52, "$ git push origin main", theme, 16,
+                 theme["muted"], anchor="middle")]
+    for i in range(24):
+        body.append(square(76 + i * 16, 74, 12, 3,
+                           gradient_color(i / 23), i / 23))
+    body.append(text(260, 122, "Everything up-to-date", theme, 15,
+                     weight=600, anchor="middle"))
+    return svg_doc(520, 150, theme, body)
+
 
 def main():
     cfg = json.loads((HERE / "config.json").read_text())
@@ -397,13 +566,23 @@ def main():
         numbers = None
     if numbers is None:
         numbers = {"contributions": 842, "streak": 9,
-                   "top_language": cfg["languages"][0], "sample": True}
+                   "top_language": cfg["languages"][0], "sample": True,
+                   "repos": 125, "followers": 0, "following": 0,
+                   "language_share": cfg["language_share"]}
     for theme_name in THEMES:
         cards = {
             "portrait": card_portrait(cfg, theme_name),
             "now": card_now(cfg, theme_name),
             "numbers": card_numbers(cfg, theme_name, numbers),
             "stack": card_stack(cfg, theme_name),
+            "about": card_about(cfg, theme_name),
+            "stats": card_stats(cfg, theme_name, numbers),
+            "languages": card_languages(cfg, theme_name, numbers),
+            "skills": card_skills(cfg, theme_name),
+            "projects": card_projects(cfg, theme_name),
+            "achievements": card_achievements(cfg, theme_name),
+            "links": card_links(cfg, theme_name),
+            "footer": card_footer(cfg, theme_name),
         }
         for name, svg in cards.items():
             path = ASSETS / f"{name}-{theme_name}.svg"
