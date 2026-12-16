@@ -3,7 +3,8 @@
 
 Reads profile/config.json, draws four cards into profile/assets/:
 portrait, now, numbers, stack. Each card builds itself from small
-rounded squares, holds, fades out and loops (6s, CSS keyframes in SVG).
+rounded squares once on load, then stays still (CSS keyframes in SVG,
+single iteration, fill forwards — no fade-out, no loop).
 
 Numbers come from the GitHub API when GITHUB_TOKEN is set (GitHub
 Actions provides it); otherwise placeholders with a "Sample data" label.
@@ -23,10 +24,9 @@ HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 RED = "#f43f5e"
-LOOP = 6.0          # seconds
+LOOP = 6.0          # animation timeline seconds (plays once, then still)
 STAGGER = 2.2       # delay = progress * STAGGER
 FADE_IN = 0.25      # per-square fade duration
-HOLD_END = 5.8      # fade out starts here
 BUCKETS = 24        # quantised delay buckets -> shared @keyframes
 
 THEMES = {
@@ -97,23 +97,26 @@ def esc(s):
 
 
 def style_block():
-    """Shared CSS: one @keyframes per delay bucket + text fade + pulse."""
+    """Shared CSS: one @keyframes per delay bucket + text fade.
+
+    Build animation plays once on load (iteration-count 1, fill
+    forwards): squares stagger in, then the card stays still.
+    No fade-out, no loop. The NOW status dot is static.
+    """
     css = [f"text{{font-family:{FONT}}}"]
     for b in range(BUCKETS):
         delay = (b / (BUCKETS - 1)) * STAGGER
         start = delay / LOOP * 100
         done = (delay + FADE_IN) / LOOP * 100
-        hold = HOLD_END / LOOP * 100
         css.append(
             f"@keyframes b{b}{{0%,{start:.1f}%{{opacity:0}}"
-            f"{done:.1f}%,{hold:.1f}%{{opacity:1}}100%{{opacity:0}}}}"
-            f".b{b}{{opacity:0;animation:b{b} {LOOP}s ease-out infinite}}"
+            f"{done:.1f}%,100%{{opacity:1}}}}"
+            f".b{b}{{opacity:0;animation:b{b} {LOOP}s ease-out 1 forwards}}"
         )
     css.append(
-        "@keyframes fade{0%,38%{opacity:0}48%,96.7%{opacity:1}100%{opacity:0}}"
-        f".fade{{opacity:0;animation:fade {LOOP}s ease-out infinite}}"
-        "@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}"
-        ".pulse{animation:pulse 1.6s ease-in-out infinite}"
+        "@keyframes fade{0%,38%{opacity:0}48%,100%{opacity:1}}"
+        f".fade{{opacity:0;animation:fade {LOOP}s ease-out 1 forwards}}"
+        ".pulse{opacity:1}"
     )
     return "<style>" + "".join(css) + "</style>"
 
