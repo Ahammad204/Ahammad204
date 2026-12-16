@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Build animated contribution-square profile cards (dark + light SVG).
+"""Build wide terminal-style profile cards (dark + light SVG).
 
-Reads profile/config.json, draws four cards into profile/assets/:
-portrait, now, numbers, stack. Each card builds itself from small
-rounded squares once on load, then stays still (CSS keyframes in SVG,
-single iteration, fill forwards — no fade-out, no loop).
-
-Numbers come from the GitHub API when GITHUB_TOKEN is set (GitHub
-Actions provides it); otherwise placeholders with a "Sample data" label.
+Style matches the reference profile Boss chose: full-width cards with
+thin borders, red square portrait cutout + giant pixel name header,
+git-log about card, logo-tile stack card, mono section headers.
+Animation plays ONCE on load, then still (no loop, no fade-out).
+Numbers from GitHub API when GITHUB_TOKEN set, else placeholders.
 Only dependency: Pillow.
 """
 import colorsys
@@ -22,27 +20,29 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
+W = 900
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
 RED = "#f43f5e"
-LOOP = 6.0          # animation timeline seconds (plays once, then still)
-STAGGER = 2.2       # delay = progress * STAGGER
-FADE_IN = 0.25      # per-square fade duration
-BUCKETS = 24        # quantised delay buckets -> shared @keyframes
+LOOP = 6.0
+STAGGER = 2.2
+FADE_IN = 0.25
+BUCKETS = 24
+SHADES = ["#7f1d2d", "#be123c", "#f43f5e", "#fb7185", "#fda4af"]
 
 THEMES = {
     "dark": {
-        "bg": "#0d1117", "text": "#f0f6fc", "muted": "#8b949e",
-        "empty": "#1c2128",
+        "bg": "#11161d", "border": "#21262d", "tile": "#161b22",
+        "text": "#f0f6fc", "muted": "#8b949e", "empty": "#1c2128",
         "levels": ["#3d0a14", "#7f1d2d", "#be123c", "#f43f5e", "#fb7185"],
     },
     "light": {
-        "bg": "#ffffff", "text": "#1f2328", "muted": "#57606a",
-        "empty": "#ebedf0",
+        "bg": "#ffffff", "border": "#d0d7de", "tile": "#f6f8fa",
+        "text": "#1f2328", "muted": "#57606a", "empty": "#ebedf0",
         "levels": ["#be123c", "#f43f5e", "#fb7185", "#fda4af", "#ffe4e6"],
     },
 }
 
-# 5x7 pixel font, rows top-to-bottom, '#' = lit square.
 GLYPHS = {
     "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
     "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
@@ -97,13 +97,7 @@ def esc(s):
 
 
 def style_block():
-    """Shared CSS: one @keyframes per delay bucket + text fade.
-
-    Build animation plays once on load (iteration-count 1, fill
-    forwards): squares stagger in, then the card stays still.
-    No fade-out, no loop. The NOW status dot is static.
-    """
-    css = [f"text{{font-family:{FONT}}}"]
+    css = [f"text{{font-family:{FONT}}}.mono{{font-family:{MONO}}}"]
     for b in range(BUCKETS):
         delay = (b / (BUCKETS - 1)) * STAGGER
         start = delay / LOOP * 100
@@ -111,13 +105,10 @@ def style_block():
         css.append(
             f"@keyframes b{b}{{0%,{start:.1f}%{{opacity:0}}"
             f"{done:.1f}%,100%{{opacity:1}}}}"
-            f".b{b}{{opacity:0;animation:b{b} {LOOP}s ease-out 1 forwards}}"
-        )
-    css.append(
-        "@keyframes fade{0%,38%{opacity:0}48%,100%{opacity:1}}"
-        f".fade{{opacity:0;animation:fade {LOOP}s ease-out 1 forwards}}"
-        ".pulse{opacity:1}"
-    )
+            f".b{b}{{opacity:0;animation:b{b} {LOOP}s ease-out 1 forwards}}")
+    css.append("@keyframes fade{0%,38%{opacity:0}48%,100%{opacity:1}}"
+               f".fade{{opacity:0;animation:fade {LOOP}s ease-out 1 forwards}}"
+               ".pulse{opacity:1}")
     return "<style>" + "".join(css) + "</style>"
 
 
@@ -130,35 +121,52 @@ def square(x, y, size, radius, fill, progress):
             f'width="{size}" height="{size}" rx="{radius}" fill="{fill}"/>')
 
 
-def svg_doc(width, height, theme, body):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
-            f'height="{height}" viewBox="0 0 {width} {height}" role="img">'
+def svg_doc(height, theme, body):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" '
+            f'height="{height}" viewBox="0 0 {W} {height}" role="img">'
             f"{style_block()}"
-            f'<rect width="{width}" height="{height}" rx="12" '
-            f'fill="{theme["bg"]}"/>{"".join(body)}</svg>\n')
+            f'<rect x="0.5" y="0.5" width="{W - 1}" height="{height - 1}" '
+            f'rx="10" fill="{theme["bg"]}" stroke="{theme["border"]}"/>'
+            f'{"".join(body)}</svg>\n')
 
 
-def label(x, y, text, theme, anchor="start", size=13, fill=None, cls="fade"):
+def text(x, y, s, theme, size=15, fill=None, weight=400, anchor="start",
+         mono=False):
+    cls = "fade mono" if mono else "fade"
     return (f'<text class="{cls}" x="{x}" y="{y}" font-size="{size}" '
-            f'font-weight="600" letter-spacing="2.5" text-anchor="{anchor}" '
-            f'fill="{fill or theme["muted"]}">{esc(text.upper())}</text>')
+            f'font-weight="{weight}" text-anchor="{anchor}" '
+            f'fill="{fill or theme["text"]}">{esc(s)}</text>')
 
 
-# ---------------------------------------------------------------- portrait
-def portrait_grid(photo_path, cols=42):
-    """Whole photo (no crop) -> cols x rows grid of levels 0-4.
+def header(title, cmd, theme):
+    """Reference-style section header: red dot, name, mono command."""
+    return [
+        f'<circle class="fade" cx="38" cy="36" r="5" fill="{RED}"/>',
+        text(54, 41, title, theme, 15, weight=700, mono=True),
+        text(54 + len(title) * 9.5 + 14, 41, cmd, theme, 13,
+             theme["muted"], mono=True),
+    ]
 
-    Rows follow the photo's aspect ratio so the full frame Boss gave
-    (head, suit, crossed arms) is shown undistorted.
-    Returns (grid, cols, rows); None = background.
+
+def sample_tag(theme):
+    return text(W - 32, 41, "Sample data", theme, 12, RED,
+                anchor="end", mono=True)
+
+
+# ------------------------------------------------------------------ header
+def portrait_grid(photo_path, cols=36):
+    """Upper-body crop (head, suit, crossed arms), background removed.
+
+    Returns (grid, cols, rows); None = transparent background cell.
     """
     img = Image.open(photo_path).convert("RGB")
     w, h = img.size
-    rows = max(1, round(cols * h / w))
-    # Mild gamma: darkens mid-tones so face separates from the wall
-    # behind him once brightness is quantised to five red levels.
-    gamma = [round(255 * (i / 255) ** 1.35) for i in range(256)]
-    img = img.point(gamma * 3)
+    # Keep the figure as given: full width of the man incl. crossed
+    # arms; trim only empty margins (plant left, window right, floor).
+    img = img.crop((int(w * 0.16), int(h * 0.052),
+                    int(w * 0.80), int(h * 0.94)))
+    cw, ch = img.size
+    rows = max(1, round(cols * ch / cw))
     img = img.resize((cols, rows), Image.LANCZOS)
     px = [img.getpixel((x, y)) for y in range(rows) for x in range(cols)]
 
@@ -166,24 +174,22 @@ def portrait_grid(photo_path, cols=42):
         r, g, b = (c / 255 for c in rgb)
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
-    corners = [px[0], px[cols - 1], px[(rows - 1) * cols],
-               px[rows * cols - 1]]
-    bg_lum = sum(lum(c) for c in corners) / 4
+    corners = [px[0], px[cols - 1], px[cols // 4], px[3 * cols // 4]]
+    bg = tuple(sum(c[i] for c in corners) / 4 for i in range(3))
 
     def is_bg(rgb):
-        l = lum(rgb)
-        if abs(l - bg_lum) < 0.08:
-            return True
+        dist = sum((a - b) ** 2 for a, b in zip(rgb, bg)) ** 0.5
         _, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
-        return s < 0.12 and l > 0.75
+        if v < 0.38:      # hair / suit are never background
+            return False
+        return dist < 78 or (s < 0.32 and dist < 140)
 
-    # Flood-fill background from the edges through bg-like cells.
     removed = [False] * (cols * rows)
     queue = deque()
-    for i in list(range(cols)) + \
-            list(range((rows - 1) * cols, rows * cols)) + \
-            [y * cols for y in range(rows)] + \
-            [y * cols + cols - 1 for y in range(rows)]:
+    edges = (list(range(cols)) + list(range((rows - 1) * cols, rows * cols))
+             + [y * cols for y in range(rows)]
+             + [y * cols + cols - 1 for y in range(rows)])
+    for i in edges:
         if is_bg(px[i]) and not removed[i]:
             removed[i] = True
             queue.append(i)
@@ -196,9 +202,31 @@ def portrait_grid(photo_path, cols=42):
             if j >= 0 and not removed[j] and is_bg(px[j]):
                 removed[j] = True
                 queue.append(j)
-    # Boss wants the photo as given, full frame: background removal left
-    # empty corners and ate into the scene, so keep every square.
-    removed = [False] * (cols * rows)
+    if sum(removed) > 0.62 * len(removed):
+        removed = [False] * len(removed)
+    # Keep only the largest connected figure; drop stray background
+    # fragments (wall strips, window frame) disconnected from him.
+    seen = [False] * len(removed)
+    best = []
+    for start in range(len(removed)):
+        if removed[start] or seen[start]:
+            continue
+        comp, queue = [], deque([start])
+        seen[start] = True
+        while queue:
+            i = queue.popleft()
+            comp.append(i)
+            x, y = i % cols, i // cols
+            for j in (i - 1 if x else -1, i + 1 if x < cols - 1 else -1,
+                      i - cols if y else -1,
+                      i + cols if y < rows - 1 else -1):
+                if j >= 0 and not removed[j] and not seen[j]:
+                    seen[j] = True
+                    queue.append(j)
+        if len(comp) > len(best):
+            best = comp
+    keep = set(best)
+    removed = [i not in keep for i in range(len(removed))]
 
     lums = [lum(c) for c in px]
     kept = [l for l, r in zip(lums, removed) if not r] or lums
@@ -208,43 +236,162 @@ def portrait_grid(photo_path, cols=42):
         if r:
             grid.append(None)
         else:
-            t = 0.5 if hi == lo else (l - lo) / (hi - lo)
+            t = 0.5 if hi == lo else ((l - lo) / (hi - lo)) ** 1.35
             grid.append(min(4, int(t * 5)))
     return grid, cols, rows
 
 
-def card_portrait(cfg, theme_name):
-    theme = THEMES[theme_name]
-    cols, size, gap = 42, 9, 2
-    grid, cols, rows = portrait_grid(HERE / cfg["photo"], cols)
-    grid_w = cols * size + (cols - 1) * gap       # 460
-    grid_h = rows * size + (rows - 1) * gap
-    x0 = (520 - grid_w) / 2                       # 30 ~ 29px side padding
-    y0 = 36
+def pixel_word(word, x0, y0, unit, fill=RED):
+    """Giant dot-matrix word; unit = pitch, square = unit-2."""
     body = []
+    size = unit - 2
+    for ci, ch in enumerate(word.upper()):
+        glyph = GLYPHS.get(ch, GLYPHS[" "])
+        for ry, row in enumerate(glyph):
+            for rx, cell in enumerate(row):
+                if cell == "#":
+                    progress = (ci + rx / 5) / max(1, len(word))
+                    body.append(square(x0 + (ci * 6 + rx) * unit,
+                                       y0 + ry * unit,
+                                       size, 2, fill, progress))
+    return body
+
+
+def card_header(cfg, theme_name):
+    theme = THEMES[theme_name]
+    body = []
+    # Portrait left, cut out on card background.
+    cols = 36
+    grid, cols, rows = portrait_grid(HERE / cfg["photo"], cols)
+    pitch = 7.4
+    size = pitch - 1.6
+    grid_w, grid_h = cols * pitch, rows * pitch
+    x0, y0 = 44, 34
     for i, level in enumerate(grid):
+        if level is None:
+            continue
         x, y = i % cols, i // cols
-        fill = theme["empty"] if level is None else theme["levels"][level]
-        body.append(square(x0 + x * (size + gap), y0 + y * (size + gap),
-                           size, 2.5, fill,
-                           y / max(1, rows - 1)))  # top-to-bottom
-    name_y = y0 + grid_h + 62
-    body.append(
-        f'<text class="fade" x="260" y="{name_y}" font-size="34" '
-        f'font-weight="700" text-anchor="middle" fill="{theme["text"]}">'
-        f'{esc(cfg["name"])}</text>')
-    body.append(
-        f'<text class="fade" x="260" y="{name_y + 34}" font-size="16" '
-        f'text-anchor="middle" fill="{theme["muted"]}">'
-        f'{esc(cfg["tagline"])}</text>')
-    return svg_doc(520, name_y + 52, theme, body)
+        body.append(square(x0 + x * pitch, y0 + y * pitch,
+                           round(size, 2), 1.6, theme["levels"][level],
+                           y / max(1, rows - 1)))
+    height = int(y0 + grid_h + 34)
+    # Giant pixel name right.
+    name = cfg.get("display_name", "AHAMMAD")
+    avail = W - (x0 + grid_w) - 64
+    units = len(name) * 6 - 1
+    unit = avail / units
+    name_w = units * unit
+    nx = x0 + grid_w + 40 + (avail - name_w) / 2
+    ny = 92
+    body += pixel_word(name, nx, ny, unit)
+    ty = ny + 7 * unit + 52
+    body.append(text(nx + name_w / 2, ty, cfg["tagline"], theme, 19,
+                     weight=600, anchor="middle"))
+    loc = cfg.get("location", "Chattogram, Bangladesh")
+    lw = len(loc) * 8.6
+    body.append(f'<circle class="fade" cx="{nx + name_w / 2 - lw / 2 - 14:.0f}" '
+                f'cy="{ty + 30}" r="5" fill="{RED}"/>')
+    body.append(text(nx + name_w / 2 + 6, ty + 36, loc, theme, 15,
+                     theme["muted"], anchor="middle"))
+    return svg_doc(height, theme, body)
+
+
+# ------------------------------------------------------------------- about
+def card_about(cfg, theme_name):
+    theme = THEMES[theme_name]
+    lines = cfg["about_log"]
+    body = header("about", "git log --graph", theme)
+    y = 88
+    for i, (hash_, msg, when) in enumerate(lines):
+        cx = 44
+        if i < len(lines) - 1:
+            body.append(f'<rect class="fade" x="{cx - 1}" y="{y + 8}" '
+                        f'width="2" height="30" fill="{theme["border"]}"/>')
+        body.append(f'<circle class="b{bucket(i / max(1, len(lines) - 1))}" '
+                    f'cx="{cx}" cy="{y}" r="6" fill="{RED}"/>')
+        body.append(text(66, y + 5, hash_, theme, 14, RED, mono=True))
+        mx = 66 + len(hash_) * 8.6 + 14
+        if i == 0:
+            tag = "(HEAD -> main)"
+            body.append(text(mx, y + 5, tag, theme, 14, "#3fb950",
+                             mono=True))
+            mx += len(tag) * 8.6 + 12
+        body.append(text(mx, y + 5, msg, theme, 15))
+        body.append(text(W - 32, y + 5, when, theme, 13, theme["muted"],
+                         anchor="end"))
+        y += 38
+    return svg_doc(y + 18, theme, body)
+
+
+# ------------------------------------------------------------------- stack
+def logo(name, cx, cy, theme):
+    """Simple recognisable logo marks, centred at cx,cy (~44px box)."""
+    g = []
+    if name == "JavaScript":
+        g.append(f'<rect x="{cx - 21}" y="{cy - 21}" width="42" height="42" rx="5" fill="#f7df1e"/>')
+        g.append(f'<text x="{cx + 12}" y="{cy + 16}" font-size="19" font-weight="700" text-anchor="middle" fill="#000">JS</text>')
+    elif name == "TypeScript":
+        g.append(f'<rect x="{cx - 21}" y="{cy - 21}" width="42" height="42" rx="5" fill="#3178c6"/>')
+        g.append(f'<text x="{cx + 10}" y="{cy + 16}" font-size="19" font-weight="700" text-anchor="middle" fill="#fff">TS</text>')
+    elif name == "React":
+        for ang in (0, 60, 120):
+            g.append(f'<ellipse cx="{cx}" cy="{cy}" rx="22" ry="8.5" fill="none" stroke="#61dafb" stroke-width="2.4" transform="rotate({ang} {cx} {cy})"/>')
+        g.append(f'<circle cx="{cx}" cy="{cy}" r="4.4" fill="#61dafb"/>')
+    elif name == "Next.js":
+        g.append(f'<circle cx="{cx}" cy="{cy}" r="21" fill="{theme["text"]}"/>')
+        g.append(f'<text x="{cx}" y="{cy + 11}" font-size="30" font-weight="700" text-anchor="middle" fill="{theme["bg"]}">N</text>')
+    elif name == "Node.js":
+        pts = " ".join(f"{cx + 21 * __import__('math').cos(3.14159 / 3 * i - 1.5708):.1f},{cy + 21 * __import__('math').sin(3.14159 / 3 * i - 1.5708):.1f}" for i in range(6))
+        g.append(f'<polygon points="{pts}" fill="#3c873a"/>')
+        g.append(f'<text x="{cx}" y="{cy + 6}" font-size="15" font-weight="700" text-anchor="middle" fill="#fff">node</text>')
+    elif name == "Python":
+        g.append(f'<rect x="{cx - 17}" y="{cy - 21}" width="26" height="26" rx="8" fill="#3776ab"/>')
+        g.append(f'<rect x="{cx - 9}" y="{cy - 5}" width="26" height="26" rx="8" fill="#ffd343"/>')
+        g.append(f'<circle cx="{cx - 8}" cy="{cy - 13}" r="3" fill="#fff"/>')
+        g.append(f'<circle cx="{cx + 8}" cy="{cy + 13}" r="3" fill="#1f2328"/>')
+    elif name == "Django":
+        g.append(f'<rect x="{cx - 21}" y="{cy - 21}" width="42" height="42" rx="6" fill="#092e20"/>')
+        g.append(f'<text x="{cx}" y="{cy + 10}" font-size="24" font-weight="700" text-anchor="middle" fill="#44b78b">Dj</text>')
+    elif name == "PostgreSQL":
+        g.append(f'<circle cx="{cx}" cy="{cy}" r="21" fill="#336791"/>')
+        g.append(f'<text x="{cx}" y="{cy + 8}" font-size="21" font-weight="700" text-anchor="middle" fill="#fff">Pg</text>')
+    elif name == "Docker":
+        for r in range(3):
+            for c in range(4 - (1 if r == 2 else 0)):
+                g.append(f'<rect x="{cx - 20 + c * 11}" y="{cy - 14 + r * 11}" width="9" height="9" rx="1.5" fill="#2496ed"/>')
+        g.append(f'<path d="M{cx - 23} {cy + 20} q23 8 46 0 l-4 8 q-19 6 -38 0 z" fill="#2496ed"/>')
+    elif name == "Tailwind":
+        g.append(f'<path d="M{cx - 23} {cy - 4} q7 -15 17 -7 q7 5 12 5 q10 0 17 -7 q-3 14 -15 15 q-8 1 -14 -4 q-6 -5 -12 -4 q-5 1 -5 2z" fill="#38bdf8"/>')
+        g.append(f'<path d="M{cx - 23} {cy + 14} q7 -15 17 -7 q7 5 12 5 q10 0 17 -7 q-3 14 -15 15 q-8 1 -14 -4 q-6 -5 -12 -4 q-5 1 -5 2z" fill="#0ea5e9"/>')
+    else:
+        g.append(f'<rect x="{cx - 21}" y="{cy - 21}" width="42" height="42" rx="8" fill="{RED}"/>')
+        g.append(f'<text x="{cx}" y="{cy + 8}" font-size="19" font-weight="700" text-anchor="middle" fill="#fff">{esc(name[:2])}</text>')
+    return f'<g class="fade">{"".join(g)}</g>'
+
+
+def card_stack(cfg, theme_name):
+    theme = THEMES[theme_name]
+    items = cfg["stack"]
+    body = header("stack", f"ls ~/stack | wc -l: {len(items)}", theme)
+    tile, gap = 74, 11
+    total = len(items) * tile + (len(items) - 1) * gap
+    x0 = (W - total) / 2
+    for i, name in enumerate(items):
+        x = x0 + i * (tile + gap)
+        body.append(
+            f'<rect class="b{bucket(i / max(1, len(items) - 1))}" x="{x:.0f}" '
+            f'y="64" width="{tile}" height="{tile}" rx="10" '
+            f'fill="{theme["tile"]}" stroke="{theme["border"]}"/>')
+        body.append(logo(name, x + tile / 2, 64 + tile / 2, theme))
+        body.append(text(x + tile / 2, 64 + tile + 24, name, theme, 12.5,
+                         theme["muted"], anchor="middle"))
+    return svg_doc(64 + tile + 44, theme, body)
 
 
 # --------------------------------------------------------------------- now
-def pixel_lines(text, max_units):
-    """Greedy word-wrap into lines of at most max_units pixel columns."""
+def pixel_lines(text_, max_units):
     lines, cur = [], ""
-    for word in text.upper().split():
+    for word in text_.upper().split():
         trial = f"{cur} {word}".strip()
         if len(trial) * 6 - 1 <= max_units or not cur:
             cur = trial
@@ -258,38 +405,20 @@ def pixel_lines(text, max_units):
 
 def card_now(cfg, theme_name):
     theme = THEMES[theme_name]
-    body = [f'<circle class="pulse" cx="40" cy="40" r="4" fill="{RED}"/>',
-            label(56, 45, "Now", theme)]
-    text = cfg["now"].upper()
-    # Prefer 6px squares; wrap / shrink so the text fits 460x104.
-    lines = pixel_lines(text, 460 / 7.5)
-    if len(lines) > 2:
-        lines = pixel_lines(text, 460 / 5.0)
+    body = header("now", "cat ~/now.txt", theme)
+    lines = pixel_lines(cfg["now"].upper(), 700 / 11)
     cols = max(len(line) * 6 - 1 for line in lines)
-    unit = min(7.5, 460 / cols, 104 / (len(lines) * 7 + (len(lines) - 1) * 2))
-    size = unit - 1.5
-    radius = min(1.5, size / 3)
+    unit = min(9.5, 700 / cols)
     total_h = (len(lines) * 7 + (len(lines) - 1) * 2) * unit
-    y0 = 62 + (104 - total_h) / 2
+    y0 = 70
     for li, line in enumerate(lines):
         line_w = (len(line) * 6 - 1) * unit
-        x0 = (520 - line_w) / 2
-        for ci, ch in enumerate(line):
-            glyph = GLYPHS.get(ch, GLYPHS[" "])
-            for ry, row in enumerate(glyph):
-                for rx, cell in enumerate(row):
-                    if cell == "#":
-                        progress = (ci + rx / 5) / max(1, len(line))
-                        body.append(square(
-                            x0 + (ci * 6 + rx) * unit,
-                            y0 + (li * 9 + ry) * unit,
-                            round(size, 2), round(radius, 2), RED, progress))
-    return svg_doc(520, 180, theme, body)
+        body += pixel_word(line, (W - line_w) / 2, y0 + li * 9 * unit, unit)
+    return svg_doc(int(70 + total_h + 30), theme, body)
 
 
 # ----------------------------------------------------------------- numbers
 def fetch_numbers(username):
-    """Real numbers via GitHub API, or None (placeholders) without token."""
     token = os.environ.get("GITHUB_TOKEN")
     if not token:
         return None
@@ -322,7 +451,6 @@ def fetch_numbers(username):
     while days.get(day.isoformat(), 0) > 0:
         streak += 1
         day -= timedelta(days=1)
-
     totals = {}
     repos = call(f"https://api.github.com/users/{username}/repos"
                  "?per_page=100&type=owner")
@@ -358,219 +486,138 @@ def gradient_color(t):
     return "#%02x%02x%02x" % rgb
 
 
-def card_numbers(cfg, theme_name, numbers):
-    theme = THEMES[theme_name]
-    body = [label(32, 45, "Numbers", theme)]
-    if numbers["sample"]:
-        body.append(label(488, 45, "Sample data", theme, anchor="end",
-                          size=11, fill=RED))
-    cols = [(f"{numbers['contributions']:,}", "Contributions"),
-            (str(numbers["streak"]), "Day streak"),
-            (numbers["top_language"], "Top language")]
+def stat_card(title, cmd, cols, theme, sample):
+    body = header(title, cmd, theme)
+    if sample:
+        body.append(sample_tag(theme))
     for i, (value, name) in enumerate(cols):
-        cx = 32 + i * 160
-        size = 34 if len(value) <= 7 else 26
-        body.append(
-            f'<text class="fade" x="{cx}" y="108" font-size="{size}" '
-            f'font-weight="700" fill="{theme["text"]}">{esc(value)}</text>')
-        body.append(label(cx, 134, name, theme, size=11))
-        for s in range(14):
-            body.append(square(cx + s * 10, 152, 7, 2,
-                               gradient_color(s / 13), (i * 14 + s) / 41))
-    return svg_doc(520, 200, theme, body)
+        cx = 44 + i * 292
+        size = 40 if len(value) <= 7 else 30
+        body.append(text(cx, 124, value, theme, size, weight=700))
+        body.append(text(cx, 152, name.upper(), theme, 12,
+                         theme["muted"], mono=True))
+        for s in range(20):
+            body.append(square(cx + s * 13, 170, 9, 2,
+                               gradient_color(s / 19), (i * 20 + s) / 59))
+    return svg_doc(212, theme, body)
 
 
-# ------------------------------------------------------------------- stack
-INITIALS = {"TypeScript": "TS", "JavaScript": "JS", "Python": "Py",
-            "Go": "Go", "PHP": "PHP", "Rust": "Rs", "Java": "Ja",
-            "C++": "C++", "C#": "C#", "Ruby": "Rb", "Swift": "Sw",
-            "Kotlin": "Kt", "Dart": "Da", "HTML": "HT", "CSS": "CS"}
-
-
-def card_stack(cfg, theme_name):
-    theme = THEMES[theme_name]
-    langs = cfg["languages"]
-    body = [label(32, 45, "Stack", theme)]
-    tile, gap = 64, 24
-    total = len(langs) * tile + (len(langs) - 1) * gap
-    if total > 456:                       # shrink tiles to fit the row
-        tile = (456 - (len(langs) - 1) * gap) / len(langs)
-        total = 456
-    x0 = (520 - total) / 2
-    shades = ["#7f1d2d", "#be123c", "#f43f5e", "#fb7185", "#fda4af"]
-    for i, lang in enumerate(langs):
-        x = x0 + i * (tile + gap)
-        progress = i / max(1, len(langs) - 1)
-        body.append(
-            f'<rect class="b{bucket(progress)}" x="{x:.1f}" y="66" '
-            f'width="{tile:.1f}" height="{tile:.1f}" rx="14" '
-            f'fill="{shades[i % len(shades)]}"/>')
-        ink = "#1f2328" if i % len(shades) >= 3 else "#ffffff"
-        body.append(
-            f'<text class="fade" x="{x + tile / 2:.1f}" y="{66 + tile / 2 + 7:.1f}" '
-            f'font-size="20" font-weight="700" text-anchor="middle" '
-            f'fill="{ink}">{esc(INITIALS.get(lang, lang[:2]))}</text>')
-        body.append(
-            f'<text class="fade" x="{x + tile / 2:.1f}" y="{66 + tile + 24:.1f}" '
-            f'font-size="12" text-anchor="middle" fill="{theme["muted"]}">'
-            f'{esc(lang)}</text>')
-    return svg_doc(520, 170, theme, body)
-
-# ------------------------------------------------------------- extra cards
-SHADES = ["#7f1d2d", "#be123c", "#f43f5e", "#fb7185", "#fda4af"]
-
-
-def text(x, y, s, theme, size=15, fill=None, weight=400, anchor="start"):
-    return (f'<text class="fade" x="{x}" y="{y}" font-size="{size}" '
-            f'font-weight="{weight}" text-anchor="{anchor}" '
-            f'fill="{fill or theme["text"]}">{esc(s)}</text>')
-
-
-def card_about(cfg, theme_name):
-    theme = THEMES[theme_name]
-    lines = cfg["about"]
-    body = [label(32, 45, "About", theme),
-            text(488, 45, "$ git log --oneline", theme, 12, theme["muted"],
-                 anchor="end")]
-    y = 84
-    for i, line in enumerate(lines):
-        body.append(square(36, y - 11, 11, 3, SHADES[i % len(SHADES)],
-                           i / max(1, len(lines) - 1)))
-        if i < len(lines) - 1:
-            body.append(f'<rect class="fade" x="40.5" y="{y + 2}" width="2" '
-                        f'height="24" fill="{theme["empty"]}"/>')
-        body.append(text(62, y, line, theme, 15))
-        y += 34
-    return svg_doc(520, y + 6, theme, body)
+def card_numbers(cfg, theme_name, numbers):
+    return stat_card("numbers", "gh api user --jq .stats",
+                     [(f"{numbers['contributions']:,}", "Contributions"),
+                      (str(numbers["streak"]), "Day streak"),
+                      (numbers["top_language"], "Top language")],
+                     THEMES[theme_name], numbers["sample"])
 
 
 def card_stats(cfg, theme_name, numbers):
-    theme = THEMES[theme_name]
-    body = [label(32, 45, "GitHub stats", theme)]
-    if numbers["sample"]:
-        body.append(label(488, 45, "Sample data", theme, anchor="end",
-                          size=11, fill=RED))
-    cols = [(f"{numbers.get('repos', 125):,}", "Public repos"),
-            (f"{numbers.get('followers', 0):,}", "Followers"),
-            (f"{numbers.get('following', 0):,}", "Following")]
-    for i, (value, name) in enumerate(cols):
-        cx = 32 + i * 160
-        body.append(text(cx, 108, value, theme, 34, weight=700))
-        body.append(label(cx, 134, name, theme, size=11))
-        for s in range(14):
-            body.append(square(cx + s * 10, 152, 7, 2,
-                               gradient_color(s / 13), (i * 14 + s) / 41))
-    return svg_doc(520, 200, theme, body)
+    return stat_card("github", "gh api users/Ahammad204",
+                     [(f"{numbers.get('repos', 125):,}", "Public repos"),
+                      (f"{numbers.get('followers', 0):,}", "Followers"),
+                      (f"{numbers.get('following', 0):,}", "Following")],
+                     THEMES[theme_name], numbers["sample"])
 
 
 def card_languages(cfg, theme_name, numbers):
     theme = THEMES[theme_name]
     share = numbers.get("language_share") or cfg["language_share"]
-    body = [label(32, 45, "Languages", theme)]
+    body = header("languages", "100 squares = 100%", theme)
     if numbers["sample"]:
-        body.append(label(488, 45, "Sample data", theme, anchor="end",
-                          size=11, fill=RED))
-    # 100 squares, 20 x 5, each square = 1%
+        body.append(sample_tag(theme))
     fills = []
     for i, (_, pct) in enumerate(share):
         fills += [SHADES[i % len(SHADES)]] * int(pct)
     fills = (fills + [theme["empty"]] * 100)[:100]
     for i, fill in enumerate(fills):
-        body.append(square(32 + (i % 20) * 23, 66 + (i // 20) * 23,
-                           18, 4, fill, i / 99))
-    y = 66 + 5 * 23 + 30
-    x = 32
+        body.append(square(44 + (i % 25) * 33, 66 + (i // 25) * 33,
+                           26, 5, fill, i / 99))
+    y = 66 + 4 * 33 + 34
+    x = 44
     for i, (name, pct) in enumerate(share):
-        body.append(square(x, y - 11, 11, 3, SHADES[i % len(SHADES)], 1))
+        body.append(square(x, y - 12, 12, 3, SHADES[i % len(SHADES)], 1))
         lab = f"{name} {pct}%"
-        body.append(text(x + 17, y, lab, theme, 13, theme["muted"]))
-        x += 24 + len(lab) * 7.4
-        if x > 400:
-            x, y = 32, y + 26
-    return svg_doc(520, y + 26, theme, body)
+        body.append(text(x + 19, y, lab, theme, 14, theme["muted"]))
+        x += 30 + len(lab) * 8
+    return svg_doc(y + 28, theme, body)
 
 
 def card_skills(cfg, theme_name):
     theme = THEMES[theme_name]
-    body = [label(32, 45, "Languages & tools", theme)]
-    y = 78
-    total_rows = sum(1 for _ in cfg["skills"])
-    for gi, (group, items) in enumerate(cfg["skills"]):
-        body.append(label(32, y, group, theme, size=11, fill=RED))
-        y += 14
-        x = 32
+    body = header("tools", "ls ~/tools", theme)
+    y = 82
+    groups = cfg["skills"]
+    for gi, (group, items) in enumerate(groups):
+        body.append(text(44, y, group.upper(), theme, 12, RED, mono=True))
+        y += 16
+        x = 44
         for i, item in enumerate(items):
-            w = 26 + len(item) * 7.6
-            if x + w > 488:
-                x, y = 32, y + 40
+            w = 30 + len(item) * 8
+            if x + w > W - 44:
+                x, y = 44, y + 44
             body.append(
-                f'<rect class="b{bucket((gi + i / 10) / total_rows)}" '
-                f'x="{x:.0f}" y="{y}" width="{w:.0f}" height="30" rx="8" '
-                f'fill="{theme["empty"]}"/>')
-            body.append(square(x + 9, y + 10, 10, 3,
+                f'<rect class="b{bucket((gi + i / 10) / len(groups))}" '
+                f'x="{x:.0f}" y="{y}" width="{w:.0f}" height="32" rx="8" '
+                f'fill="{theme["tile"]}" stroke="{theme["border"]}"/>')
+            body.append(square(x + 10, y + 11, 10, 3,
                                SHADES[(gi + i) % len(SHADES)], 1))
-            body.append(text(x + 26, y + 20, item, theme, 13))
+            body.append(text(x + 28, y + 21, item, theme, 14))
             x += w + 10
-        y += 56
-    return svg_doc(520, y + 2, theme, body)
+        y += 60
+    return svg_doc(y + 4, theme, body)
+
+
+def list_card(title, cmd, rows, theme):
+    body = header(title, cmd, theme)
+    y = 92
+    for i, (name, desc) in enumerate(rows):
+        body.append(square(44, y - 15, 17, 4, SHADES[i % len(SHADES)],
+                           i / max(1, len(rows) - 1)))
+        body.append(text(76, y, name, theme, 17, weight=700))
+        body.append(text(76, y + 23, desc, theme, 14, theme["muted"]))
+        y += 60
+    return svg_doc(y + 4, theme, body)
 
 
 def card_projects(cfg, theme_name):
-    theme = THEMES[theme_name]
-    body = [label(32, 45, "Projects", theme)]
-    y = 84
-    for i, (name, desc, _url) in enumerate(cfg["projects"]):
-        body.append(square(32, y - 14, 16, 4, SHADES[i % len(SHADES)],
-                           i / max(1, len(cfg["projects"]) - 1)))
-        body.append(text(60, y, name, theme, 17, weight=700))
-        body.append(text(60, y + 22, desc, theme, 13, theme["muted"]))
-        y += 58
-    return svg_doc(520, y + 2, theme, body)
+    rows = [(n, d) for n, d, _u in cfg["projects"]]
+    return list_card("projects", "ls ~/projects", rows, THEMES[theme_name])
 
 
 def card_achievements(cfg, theme_name):
-    theme = THEMES[theme_name]
-    body = [label(32, 45, "Achievements", theme)]
-    y = 84
-    for i, (name, desc) in enumerate(cfg["achievements"]):
-        body.append(square(32, y - 14, 16, 4, SHADES[i % len(SHADES)],
-                           i / max(1, len(cfg["achievements"]) - 1)))
-        body.append(text(60, y, name, theme, 16, weight=700))
-        body.append(text(60, y + 22, desc, theme, 13, theme["muted"]))
-        y += 58
-    return svg_doc(520, y + 2, theme, body)
+    return list_card("achievements", "cat ~/achievements.md",
+                     cfg["achievements"], THEMES[theme_name])
 
 
 def card_links(cfg, theme_name):
     theme = THEMES[theme_name]
-    body = [label(32, 45, "Connect with me", theme)]
-    y = 70
-    x = 32
-    for i, (name, handle, _url) in enumerate(cfg["links"]):
-        w = 218
-        if x + w > 488:
-            x, y = 32, y + 62
+    body = header("connect", "cat ~/links.txt", theme)
+    y, x = 68, 44
+    bw = 262
+    for i, (name, handle, _u) in enumerate(cfg["links"]):
+        if x + bw > W - 44:
+            x, y = 44, y + 68
         body.append(
             f'<rect class="b{bucket(i / max(1, len(cfg["links"]) - 1))}" '
-            f'x="{x}" y="{y}" width="{w}" height="50" rx="10" '
-            f'fill="{theme["empty"]}"/>')
-        body.append(square(x + 14, y + 17, 16, 4, SHADES[i % len(SHADES)], 1))
-        body.append(text(x + 42, y + 23, name, theme, 15, weight=700))
-        body.append(text(x + 42, y + 41, handle, theme, 12, theme["muted"]))
-        x += w + 20
-    return svg_doc(520, y + 76, theme, body)
+            f'x="{x}" y="{y}" width="{bw}" height="54" rx="10" '
+            f'fill="{theme["tile"]}" stroke="{theme["border"]}"/>')
+        body.append(square(x + 15, y + 18, 17, 4, SHADES[i % len(SHADES)], 1))
+        body.append(text(x + 45, y + 25, name, theme, 15, weight=700))
+        body.append(text(x + 45, y + 44, handle, theme, 12.5,
+                         theme["muted"]))
+        x += bw + 13
+    return svg_doc(y + 82, theme, body)
 
 
 def card_footer(cfg, theme_name):
     theme = THEMES[theme_name]
-    body = [text(260, 52, "$ git push origin main", theme, 16,
-                 theme["muted"], anchor="middle")]
-    for i in range(24):
-        body.append(square(76 + i * 16, 74, 12, 3,
-                           gradient_color(i / 23), i / 23))
-    body.append(text(260, 122, "Everything up-to-date", theme, 15,
+    body = [text(W / 2, 54, "$ git push origin main", theme, 16,
+                 theme["muted"], anchor="middle", mono=True)]
+    for i in range(36):
+        body.append(square(162 + i * 16, 76, 12, 3,
+                           gradient_color(i / 35), i / 35))
+    body.append(text(W / 2, 126, "Everything up-to-date", theme, 15,
                      weight=600, anchor="middle"))
-    return svg_doc(520, 150, theme, body)
+    return svg_doc(154, theme, body)
 
 
 def main():
@@ -578,7 +625,7 @@ def main():
     ASSETS.mkdir(exist_ok=True)
     try:
         numbers = fetch_numbers(cfg["username"])
-    except Exception as exc:              # never break the profile build
+    except Exception as exc:
         print(f"numbers fetch failed ({exc}); using placeholders")
         numbers = None
     if numbers is None:
@@ -588,13 +635,13 @@ def main():
                    "language_share": cfg["language_share"]}
     for theme_name in THEMES:
         cards = {
-            "portrait": card_portrait(cfg, theme_name),
+            "portrait": card_header(cfg, theme_name),
             "now": card_now(cfg, theme_name),
-            "numbers": card_numbers(cfg, theme_name, numbers),
-            "stack": card_stack(cfg, theme_name),
             "about": card_about(cfg, theme_name),
+            "numbers": card_numbers(cfg, theme_name, numbers),
             "stats": card_stats(cfg, theme_name, numbers),
             "languages": card_languages(cfg, theme_name, numbers),
+            "stack": card_stack(cfg, theme_name),
             "skills": card_skills(cfg, theme_name),
             "projects": card_projects(cfg, theme_name),
             "achievements": card_achievements(cfg, theme_name),

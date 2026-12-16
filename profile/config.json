@@ -181,5 +181,56 @@
       "Google Drive",
       "https://drive.google.com/file/d/1uXkBbcRZwLnTPhHSIdh8uNuiRQtdXsW0/view?usp=sharing"
     ]
+  ],
+  "display_name": "AHAMMAD",
+  "location": "Chattogram, Bangladesh",
+  "stack": [
+    "JavaScript",
+    "TypeScript",
+    "React",
+    "Next.js",
+    "Node.js",
+    "Python",
+    "Django",
+    "PostgreSQL",
+    "Docker",
+    "Tailwind"
+  ],
+  "about_log": [
+    [
+      "a1b2c3d",
+      "building Tectonic — web, POS & AI automation",
+      "today"
+    ],
+    [
+      "e4f5a6b",
+      "CSE student, BGC Trust University",
+      "2026"
+    ],
+    [
+      "c7d8e9f",
+      "NASA Space Apps — Team ZeroVector, Lunar Landing Site Navigator",
+      "Nov 2026"
+    ],
+    [
+      "1a2b3c4",
+      "CodeX Programming Contest Champion",
+      "Sep 2025"
+    ],
+    [
+      "5d6e7f8",
+      "currently working on Study Together, learning DevOps",
+      "2025"
+    ],
+    [
+      "9a0b1c2",
+      "completed Programming Hero web development course",
+      "Jan 2024"
+    ],
+    [
+      "3d4e5f6",
+      "init: full-stack developer, Chattogram",
+      "2023"
+    ]
   ]
 }
